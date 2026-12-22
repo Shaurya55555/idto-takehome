@@ -1,5 +1,3 @@
-<!-- EDIT BEFORE SUBMITTING: drafted from what actually happened in the build session. Make it match your own memory and the commit
-     history, then delete this comment. -->
 # Stuck log
 
 ## 1. The replay said the fix charged 7 checks, not 15

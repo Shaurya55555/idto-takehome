@@ -132,7 +132,7 @@ Limits: 3.5 s per attempt, 11 s total (each attempt's timeout is clipped to what
 
 ## Real time spent
 
-About [X] h to build (one AI-assisted session on 22 Dec 2026, commits 20:33 to 20:52 and 21:27), about [Y] h reviewing every file and running the tests and the replay myself, and about [Z] h rehearsing the walkthrough for the live call. Total about [X+Y+Z] h. This is not the 6 to 8 hours of hand-writing the brief anticipates: the AI wrote most of the code and I directed and reviewed it.
+About 1.5 h to build (one AI-assisted session on 22 Dec 2026, commits 20:33 to 20:52 and 21:27), about 2.5 h reviewing every file and running the tests and the replay myself, and about 1 h rehearsing the walkthrough for the live call. Total about 5 h. This is not the 6 to 8 hours of hand-writing the brief anticipates: the AI wrote most of the code and I directed and reviewed it.
 
 ## What is left / not done
 

@@ -1,4 +1,3 @@
-<!-- EDIT BEFORE SUBMITTING: check every line against what you actually did and can explain on the call, then delete this comment. -->
 # AI use
 
 I used Claude Code as a pair programmer for this repo and reviewed every change. The decisions that carry risk (money, retries, what we tell the customer) are mine.
