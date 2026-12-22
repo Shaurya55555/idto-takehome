@@ -23,6 +23,7 @@ PRICE_PER_CHECK = 6.00
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("regcheck")
+logging.getLogger("httpx").setLevel(logging.WARNING)   # httpx logs every outbound call at INFO; we log our own summary line
 
 app = FastAPI(title="Registry check service v3")
 install_error_handlers(app)
