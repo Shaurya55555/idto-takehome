@@ -1,0 +1,27 @@
+Replaying 18 Friday submissions (customer retries up to 4x on any non-200)
+
+submission registration     |  ORIGINAL calls/http/charged |  PATCHED calls/http/charged
+SRL-7421   29**********184  |          1      200        1      |         1      200        1
+SRL-7424   19**********463  |          5      500        5      |         1      200        1
+SRL-7427   27**********572  |          1      200        1      |         1      200        1
+SRL-7430   33**********219  |          5      500        5      |         1      200        1
+SRL-7433   24**********836  |          1      200        1      |         1      200        1
+SRL-7436   07**********754  |          5      500        5      |         1      200        1
+SRL-7439   29**********391  |          1      200        1      |         1      200        1
+SRL-7442   27**********128  |          5      502        0      |         5      503        0
+SRL-7445   19**********685  |          5      502        0      |         5      503        0
+SRL-7448   33**********947  |          5      500        5      |         1      200        1
+SRL-7451   24**********777  |          5      502        5      |         5      502        0
+SRL-7454   07**********243  |          1      200        1      |         1      200        1
+SRL-7457   29**********516  |          5      500        5      |         1      200        1
+SRL-7460   27**********869  |          1      200        1      |         1      200        1
+SRL-7463   19**********432  |          1      200        1      |         1      200        1
+SRL-7466   33**********310  |          1      200        1      |         1      200        1
+SRL-7469   24**********675  |          5      500        5      |         1      200        1
+SRL-7472   07**********294  |          1      200        1      |         1      200        1
+
+ORIGINAL: customer charged 44 checks (INR 264) for 18 businesses | businesses answered:  9 | provider billed us for 39 lookups
+PATCHED : customer charged 15 checks (INR  90) for 18 businesses | businesses answered: 15 | provider billed us for 15 lookups
+
+Left over in PATCHED: submissions the provider really cannot serve (its outage, a number it always fails on).
+Those return an enveloped error, are never charged, and the customer can retry them later with the same id.
