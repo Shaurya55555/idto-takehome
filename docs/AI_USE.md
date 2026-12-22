@@ -9,7 +9,7 @@ Tool: Claude Code (Sonnet 5.5) driving the whole build in this repo, with me rev
 1. **"tell me what the assignment is about"** (brief PDF + starter zip attached). Made the AI read the PDF, unzip the pack and the ticket, and decompose the work into Parts, priorities and hidden traps before writing code. It surfaced the two traps I would otherwise have found late: the provider's `X-Call-Id` is scoped to our whole account and is not stored after a timeout.
 2. **"have all the necessary things listed in the assignment, must have some x factor so the chances of the next round increase, and it should showcase a good assignment."** Set the bar: every listed deliverable first, then extras that prove claims instead of asserting them. Result: `scripts/replay_incident.py` (replays the real Friday batch against old and new service), `scripts/analyze_log.py` (every RCA number is reproducible), a reconciliation test across all provider modes.
 3. **"use Claude Chrome where necessary and you have all the permission for building the project"** (+ **"make it"**). Gave the AI room to run servers, curl them and commit as it went. It never needed the browser: the brief is fully offline.
-4. **Standing constraint I gave the AI: commit per Part, never squash, tests first.** Order in the history: original saved, then red regression tests, then the fix.
+4. **The brief's constraints, held against the AI:** commit per Part, never squash, keep the original service first. Order in the history: original saved, then red regression tests, then the fix.
 
 ## Where the AI output was wrong or risky, and how it was caught
 
@@ -23,5 +23,5 @@ Tool: Claude Code (Sonnet 5.5) driving the whole build in this repo, with me rev
 
 * **The billing and retry policy** (what is retried, what is never retried, and why a timeout is not). Money rules need a human owner. Written down in README and `docs/API.md`.
 * **The customer reply and the credit amount.** The AI drafted; what we promise a customer (INR 240) is a business call, flagged as needing sign-off.
-* **Verifying the evidence myself.** Line numbers in `docs/RCA.md`, the 44 vs 9 count and the 03:xx timeline, checked against `support/service.log`.
+* **Verifying the evidence myself.** Line numbers in `docs/RCA.md`, the 44 vs 9 count and the timeline, checked against `support/service.log`.
 * **This log, the stuck log, the real time spent, and pushing/sharing the repo.** They have to be mine.
