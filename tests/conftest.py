@@ -16,6 +16,15 @@ from provider import mock_provider
 service_app = importlib.import_module(os.environ.get("SERVICE_IMPL", "service.app"))
 
 
+def _fresh_wrapper():
+    """Import the wrapper once and reset its state per test. Reloading the module for every test (as the starter
+    fixture does) costs about a second each; all wrapper state is either the ledger (cleared here) or scoped to the
+    provider client object (so a new client per test starts clean)."""
+    wrapper_app = importlib.import_module("wrapper.app")
+    wrapper_app._charges.clear()
+    return wrapper_app
+
+
 @pytest.fixture(autouse=True)
 def no_real_sleep(monkeypatch):
     """Retry backoff must not slow the suite. Tests that assert on backoff install their own sleep."""
@@ -60,7 +69,7 @@ def service_with_handler(monkeypatch):
 
 @pytest.fixture
 def wrapper(provider, monkeypatch):
-    wrapper_app = importlib.reload(importlib.import_module("wrapper.app"))
+    wrapper_app = _fresh_wrapper()
     monkeypatch.setattr(wrapper_app, "http", provider)
     monkeypatch.setattr(wrapper_app, "PROVIDER_URL", "http://provider")
     with TestClient(wrapper_app.app, raise_server_exceptions=False) as client:
@@ -73,7 +82,7 @@ def wrapper_with_handler(monkeypatch):
     stack = contextlib.ExitStack()
 
     def build(handler):
-        wrapper_app = importlib.reload(importlib.import_module("wrapper.app"))
+        wrapper_app = _fresh_wrapper()
         client = httpx.Client(transport=httpx.MockTransport(handler))
         monkeypatch.setattr(wrapper_app, "http", client)
         monkeypatch.setattr(wrapper_app, "PROVIDER_URL", "http://provider")

@@ -235,6 +235,6 @@ def test_logs_never_contain_full_registration_number_purpose_or_provider_body(wr
         validate(wrapper, "29QLMR2017LL237", "s5")
     assert caplog.text
     for banned in (PC, LLP, E214, "29QLMR2017LL236", "29QLMR2017LL237", "SECRET-PURPOSE-123", "QUORVIN",
-                   "HaldenCorporateData", "EntityName", "entity_name", "Please try again shortly", "TANVI"):
+                   "HaldenCorporateData", "EntityName", "entity_name", "Please try again shortly", "TEST DIRECTOR"):
         assert banned not in caplog.text, banned
     assert "27**********481" in caplog.text           # masked form is fine and useful

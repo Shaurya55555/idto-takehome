@@ -16,7 +16,7 @@ ORG = {"X-Org-Id": "org_sorrel"}
 PC = "27BRKN2014PC481"          # normal record, PascalCase keys, DD/MM/YYYY
 LLP = "33DNBR2017LL219"         # LLP record: provider now sends snake_case keys + ISO date (RC1)
 E214 = "24VRDL2019PC777"        # provider answers FAILED/E214 for this number (RC2)
-DIRECTOR = "TANVI MARKANDE"
+DIRECTOR = "TEST DIRECTOR"
 
 
 def hdr(sub=None, org="org_sorrel"):

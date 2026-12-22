@@ -21,7 +21,7 @@ uvicorn provider.mock_provider:app --port 9000                            # term
 PROVIDER_URL=http://127.0.0.1:9000 uvicorn wrapper.app:app --port 8001    # terminal 2: new wrapper (Part 1/4)
 PROVIDER_URL=http://127.0.0.1:9000 uvicorn service.app:app --port 8000    # terminal 3: patched legacy service (Part 3)
 
-pytest                                                                     # everything, offline, ~80 s
+pytest                                                                     # everything, offline
 pytest tests/test_service_regressions.py                                   # Part 3 regression tests, fixed code (green)
 SERVICE_IMPL=service.app_original pytest tests/test_service_regressions.py # same tests, original code (red)
 python scripts/analyze_log.py                                              # every number in the RCA, from the log
@@ -128,7 +128,7 @@ Limits: 3.5 s per attempt, 11 s total (each attempt's timeout is clipped to what
 
 ## Tests
 
-81 tests, all offline: `tests/test_wrapper.py` (every row of the outcome table, billing, submission ids, privacy), `tests/test_reliability.py` (timeouts via `httpx.MockTransport` and over a real socket, budget with a fake clock, retry safety, in-flight waiting with threads, breaker, **a reconciliation test over every mock mode**), `tests/test_service_regressions.py` (Part 3). The wrapper fixture reloads `wrapper/app.py` per test as shipped, which is why the suite takes about 80 s here.
+81 tests, all offline: `tests/test_wrapper.py` (every row of the outcome table, billing, submission ids, privacy), `tests/test_reliability.py` (timeouts via `httpx.MockTransport` and over a real socket, budget with a fake clock, retry safety, in-flight waiting with threads, breaker, **a reconciliation test over every mock mode**), `tests/test_service_regressions.py` (Part 3). The wrapper fixture imports `wrapper/app.py` once and resets its state per test (the shipped fixture reloaded the module every time, about 1 s each); the suite runs in under a minute.
 
 ## Real time spent
 
