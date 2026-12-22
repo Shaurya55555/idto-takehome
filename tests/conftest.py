@@ -1,3 +1,4 @@
+import contextlib
 import importlib
 import os
 import sys
@@ -37,20 +38,24 @@ def service(provider, monkeypatch):
     # State added by the fix (submission-id cache, circuit breaker) is scoped to the upstream client,
     # so patching `http` above already gives every test a clean slate. Reset explicitly anyway.
     getattr(service_app, "reset_state", lambda: None)()
-    return TestClient(service_app.app, raise_server_exceptions=False)
+    with TestClient(service_app.app, raise_server_exceptions=False) as client:   # one event loop per test, not per request
+        yield client
 
 
 @pytest.fixture
 def service_with_handler(monkeypatch):
     """Service wired to a scripted provider: handler(httpx.Request) -> httpx.Response (or raises)."""
+    stack = contextlib.ExitStack()
+
     def build(handler):
         client = httpx.Client(transport=httpx.MockTransport(handler))
         monkeypatch.setattr(service_app, "http", client)
         monkeypatch.setattr(service_app, "PROVIDER_URL", "http://provider")
         service_app.LEDGER.clear()
         getattr(service_app, "reset_state", lambda: None)()
-        return TestClient(service_app.app, raise_server_exceptions=False)
-    return build
+        return stack.enter_context(TestClient(service_app.app, raise_server_exceptions=False))
+    with stack:
+        yield build
 
 
 @pytest.fixture
@@ -58,16 +63,20 @@ def wrapper(provider, monkeypatch):
     wrapper_app = importlib.reload(importlib.import_module("wrapper.app"))
     monkeypatch.setattr(wrapper_app, "http", provider)
     monkeypatch.setattr(wrapper_app, "PROVIDER_URL", "http://provider")
-    return TestClient(wrapper_app.app, raise_server_exceptions=False)
+    with TestClient(wrapper_app.app, raise_server_exceptions=False) as client:
+        yield client
 
 
 @pytest.fixture
 def wrapper_with_handler(monkeypatch):
     """Wrapper wired to a scripted provider, for timeouts, retries and the circuit breaker."""
+    stack = contextlib.ExitStack()
+
     def build(handler):
         wrapper_app = importlib.reload(importlib.import_module("wrapper.app"))
         client = httpx.Client(transport=httpx.MockTransport(handler))
         monkeypatch.setattr(wrapper_app, "http", client)
         monkeypatch.setattr(wrapper_app, "PROVIDER_URL", "http://provider")
-        return TestClient(wrapper_app.app, raise_server_exceptions=False), wrapper_app
-    return build
+        return stack.enter_context(TestClient(wrapper_app.app, raise_server_exceptions=False)), wrapper_app
+    with stack:
+        yield build
