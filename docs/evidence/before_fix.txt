@@ -1,0 +1,631 @@
+FFFF.F.FFFFFFFFFF                                                        [100%]
+================================== FAILURES ===================================
+_________ test_rc1_llp_record_is_served_with_unchanged_response_shape _________
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB07E710>
+
+    def test_rc1_llp_record_is_served_with_unchanged_response_shape(service):
+        r = service.post("/screen", json={"registration_number": LLP, "director_name": DIRECTOR}, headers=hdr("SRL-7430"))
+>       body = assert_envelope(r, http_status=200, error_code=None, billed=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_service_regressions.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [500 Internal Server Error]>, http_status = 200
+error_code = None, billed = True, replayed = False
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+>       assert response.status_code == http_status, response.text
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Internal Server Error
+
+tests\helpers.py:5: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:52,133 INFO regcheck request received org=org_sorrel submission_id=SRL-7430 registration_number=33DNBR2017LL219 director_name=TANVI MARKANDE
+2026-12-22 20:35:52,283 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:52,284 INFO regcheck source_reply http=200 elapsed_ms=151 body={"state":"DONE","entity":{"entity_name":"QUORVIN TEXTILES LLP","incorp_date":"2017-03-17","entity_status":"LIVE"},"ref":"HCD-LL219","source":"HaldenCorporateData"}
+2026-12-22 20:35:52,285 INFO regcheck charge_booked org=org_sorrel submission_id=SRL-7430 amount=6.00
+2026-12-22 20:35:52,285 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 500 Internal Server Error"
+------------------------------ Captured log call ------------------------------
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-7430 registration_number=33DNBR2017LL219 director_name=TANVI MARKANDE
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=151 body={"state":"DONE","entity":{"entity_name":"QUORVIN TEXTILES LLP","incorp_date":"2017-03-17","entity_status":"LIVE"},"ref":"HCD-LL219","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-7430 amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 500 Internal Server Error"
+__________________ test_rc2_provider_failure_is_not_charged ___________________
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB043950>
+
+    def test_rc2_provider_failure_is_not_charged(service):
+        r = service.post("/screen", json={"registration_number": E214}, headers=hdr("SRL-7332"))
+>       assert_envelope(r, http_status=502, error_code="REGISTRY_FAILURE", billed=False)
+
+tests\test_service_regressions.py:45: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [502 Bad Gateway]>, http_status = 502
+error_code = 'REGISTRY_FAILURE', billed = False, replayed = False
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+        assert response.status_code == http_status, response.text
+        body = response.json()
+        assert set(body) == ENVELOPE_KEYS | ({"replayed"} if replayed else set()), body
+        assert body["error_code"] == error_code, body
+>       assert body["billed"] is billed, body
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: {'status': 'error', 'error_code': 'REGISTRY_FAILURE', 'message': 'The registry lookup could not be completed.', 'data': None, 'billed': True}
+
+tests\helpers.py:9: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:52,435 INFO regcheck request received org=org_sorrel submission_id=SRL-7332 registration_number=24VRDL2019PC777 director_name=None
+2026-12-22 20:35:52,594 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:52,600 INFO regcheck source_reply http=200 elapsed_ms=164 body={"state":"FAILED","code":"E214","note":"Duplicate submission detected for this registration number","source":"HaldenCorporateData"}
+2026-12-22 20:35:52,601 INFO regcheck charge_booked org=org_sorrel submission_id=SRL-7332 amount=6.00
+2026-12-22 20:35:52,603 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+------------------------------ Captured log call ------------------------------
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-7332 registration_number=24VRDL2019PC777 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=164 body={"state":"FAILED","code":"E214","note":"Duplicate submission detected for this registration number","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-7332 amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+__________ test_rc3_retries_with_same_submission_id_are_charged_once __________
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB056C30>
+provider = <starlette.testclient.TestClient object at 0x0000018AEB042060>
+
+    def test_rc3_retries_with_same_submission_id_are_charged_once(service, provider):
+        replies = [service.post("/screen", json={"registration_number": PC}, headers=hdr("SRL-7421")) for _ in range(5)]
+        assert_envelope(replies[0], http_status=200, error_code=None, billed=True)
+        for r in replies[1:]:
+>           body = assert_envelope(r, http_status=200, error_code=None, billed=False, replayed=True)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_service_regressions.py:54: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [200 OK]>, http_status = 200, error_code = None
+billed = False, replayed = True
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+        assert response.status_code == http_status, response.text
+        body = response.json()
+>       assert set(body) == ENVELOPE_KEYS | ({"replayed"} if replayed else set()), body
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: {'status': 'success', 'error_code': None, 'message': 'Company found.', 'data': {'registration_number': '27BRKN2014PC481', 'entity_name': 'QUORVIN TEXTILES PRIVATE LIMITED', 'incorporated_on': '17/03/2014', 'entity_status': 'LIVE'}, 'billed': True}
+
+tests\helpers.py:7: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:52,642 INFO regcheck request received org=org_sorrel submission_id=SRL-7421 registration_number=27BRKN2014PC481 director_name=None
+2026-12-22 20:35:52,798 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:52,803 INFO regcheck source_reply http=200 elapsed_ms=160 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+2026-12-22 20:35:52,804 INFO regcheck charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00
+2026-12-22 20:35:52,808 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+2026-12-22 20:35:52,837 INFO regcheck request received org=org_sorrel submission_id=SRL-7421 registration_number=27BRKN2014PC481 director_name=None
+2026-12-22 20:35:53,016 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:53,022 INFO regcheck source_reply http=200 elapsed_ms=183 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+2026-12-22 20:35:53,023 INFO regcheck charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00
+2026-12-22 20:35:53,026 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+2026-12-22 20:35:53,056 INFO regcheck request received org=org_sorrel submission_id=SRL-7421 registration_number=27BRKN2014PC481 director_name=None
+2026-12-22 20:35:53,282 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:53,284 INFO regcheck source_reply http=200 elapsed_ms=227 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+2026-12-22 20:35:53,284 INFO regcheck charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00
+2026-12-22 20:35:53,285 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+2026-12-22 20:35:53,303 INFO regcheck request received org=org_sorrel submission_id=SRL-7421 registration_number=27BRKN2014PC481 director_name=None
+2026-12-22 20:35:53,422 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:53,427 INFO regcheck source_reply http=200 elapsed_ms=123 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+2026-12-22 20:35:53,428 INFO regcheck charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00
+2026-12-22 20:35:53,428 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+2026-12-22 20:35:53,441 INFO regcheck request received org=org_sorrel submission_id=SRL-7421 registration_number=27BRKN2014PC481 director_name=None
+2026-12-22 20:35:53,561 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:53,566 INFO regcheck source_reply http=200 elapsed_ms=123 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+2026-12-22 20:35:53,566 INFO regcheck charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00
+2026-12-22 20:35:53,568 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+------------------------------ Captured log call ------------------------------
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-7421 registration_number=27BRKN2014PC481 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=160 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-7421 registration_number=27BRKN2014PC481 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=183 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-7421 registration_number=27BRKN2014PC481 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=227 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-7421 registration_number=27BRKN2014PC481 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=123 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-7421 registration_number=27BRKN2014PC481 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=123 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+____________ test_rc3_same_submission_id_different_body_conflicts _____________
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB0BE250>
+
+    def test_rc3_same_submission_id_different_body_conflicts(service):
+        service.post("/screen", json={"registration_number": PC}, headers=hdr("SRL-1"))
+        r = service.post("/screen", json={"registration_number": "29QLMR2017LL236"}, headers=hdr("SRL-1"))
+>       assert_envelope(r, http_status=409, error_code="SUBMISSION_CONFLICT", billed=False)
+
+tests\test_service_regressions.py:63: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [500 Internal Server Error]>, http_status = 409
+error_code = 'SUBMISSION_CONFLICT', billed = False, replayed = False
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+>       assert response.status_code == http_status, response.text
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Internal Server Error
+
+tests\helpers.py:5: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:53,620 INFO regcheck request received org=org_sorrel submission_id=SRL-1 registration_number=27BRKN2014PC481 director_name=None
+2026-12-22 20:35:53,781 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:53,785 INFO regcheck source_reply http=200 elapsed_ms=164 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+2026-12-22 20:35:53,785 INFO regcheck charge_booked org=org_sorrel submission_id=SRL-1 amount=6.00
+2026-12-22 20:35:53,786 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+2026-12-22 20:35:53,800 INFO regcheck request received org=org_sorrel submission_id=SRL-1 registration_number=29QLMR2017LL236 director_name=None
+2026-12-22 20:35:53,969 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:53,974 INFO regcheck source_reply http=200 elapsed_ms=172 body={"state":"DONE","entity":{"entity_name":"QUORVIN TEXTILES LLP","incorp_date":"2017-03-17","entity_status":"LIVE"},"ref":"HCD-LL236","source":"HaldenCorporateData"}
+2026-12-22 20:35:53,975 INFO regcheck charge_booked org=org_sorrel submission_id=SRL-1 amount=6.00
+2026-12-22 20:35:53,977 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 500 Internal Server Error"
+------------------------------ Captured log call ------------------------------
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-1 registration_number=27BRKN2014PC481 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=164 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-1 amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-1 registration_number=29QLMR2017LL236 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=172 body={"state":"DONE","entity":{"entity_name":"QUORVIN TEXTILES LLP","incorp_date":"2017-03-17","entity_status":"LIVE"},"ref":"HCD-LL236","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-1 amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 500 Internal Server Error"
+_______ test_rc4_transient_provider_error_is_retried_inside_the_service _______
+
+service_with_handler = <function service_with_handler.<locals>.build at 0x0000018AEB0B66C0>
+
+    def test_rc4_transient_provider_error_is_retried_inside_the_service(service_with_handler):
+        calls = []
+    
+        def handler(request: httpx.Request):
+            calls.append(request.headers.get("x-call-id"))
+            if len(calls) == 1:
+                return httpx.Response(503, text="<html>Service Unavailable</html>")
+            return httpx.Response(200, json={"state": "DONE", "ref": "HCD-PC481", "entity": {
+                "EntityName": "QUORVIN TEXTILES PRIVATE LIMITED", "IncorpDate": "17/03/2014", "EntityStatus": "LIVE"}})
+    
+        service = service_with_handler(handler)
+        r = service.post("/screen", json={"registration_number": PC}, headers=hdr("SRL-7442"))
+>       assert_envelope(r, http_status=200, error_code=None, billed=True)
+
+tests\test_service_regressions.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [502 Bad Gateway]>, http_status = 200, error_code = None
+billed = True, replayed = False
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+>       assert response.status_code == http_status, response.text
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: {"status":"error","error_code":"REGISTRY_FAILURE","message":"The registry lookup could not be completed.","data":null,"billed":false}
+
+tests\helpers.py:5: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:54,451 INFO regcheck request received org=org_sorrel submission_id=SRL-7442 registration_number=27BRKN2014PC481 director_name=None
+2026-12-22 20:35:54,452 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 503 Service Unavailable"
+2026-12-22 20:35:54,452 INFO regcheck source_reply http=503 elapsed_ms=0 body=<html>Service Unavailable</html>
+2026-12-22 20:35:54,453 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+------------------------------ Captured log call ------------------------------
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-7442 registration_number=27BRKN2014PC481 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 503 Service Unavailable"
+INFO     regcheck:app_original.py:47 source_reply http=503 elapsed_ms=0 body=<html>Service Unavailable</html>
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+______ test_rc5_logs_contain_no_registration_number_director_or_raw_body ______
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB135370>
+caplog = <_pytest.logging.LogCaptureFixture object at 0x0000018AEB0B0050>
+
+    def test_rc5_logs_contain_no_registration_number_director_or_raw_body(service, caplog):
+        with caplog.at_level(logging.DEBUG):
+            service.post("/screen", json={"registration_number": PC, "director_name": DIRECTOR}, headers=hdr("SRL-7421"))
+            service.post("/screen", json={"registration_number": LLP, "director_name": DIRECTOR}, headers=hdr("SRL-7430"))
+            service.post("/screen", json={"registration_number": E214, "director_name": DIRECTOR}, headers=hdr("SRL-7332"))
+        text = caplog.text
+        assert text, "expected the service to log something"
+        for secret in (PC, LLP, E214, DIRECTOR, "QUORVIN TEXTILES", "HaldenCorporateData", "IncorpDate", "incorp_date"):
+>           assert secret not in text, f"{secret!r} leaked into logs"
+E           AssertionError: '27BRKN2014PC481' leaked into logs
+E           assert '27BRKN2014PC481' not in 'DEBUG    as...d Gateway"\n'
+E             
+E             '27BRKN2014PC481' is contained here:
+E               on_number=27BRKN2014PC481 director_name=TANVI MARKANDE
+E             ?           +++++++++++++++
+E               INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+E               INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=158 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+E               INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00...
+E             
+E             ...Full output truncated, use '-vv' to show
+
+tests\test_service_regressions.py:109: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:54,481 DEBUG asyncio Using proactor: IocpProactor
+2026-12-22 20:35:54,483 INFO regcheck request received org=org_sorrel submission_id=SRL-7421 registration_number=27BRKN2014PC481 director_name=TANVI MARKANDE
+2026-12-22 20:35:54,640 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:54,642 INFO regcheck source_reply http=200 elapsed_ms=158 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+2026-12-22 20:35:54,642 INFO regcheck charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00
+2026-12-22 20:35:54,645 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+2026-12-22 20:35:54,655 DEBUG asyncio Using proactor: IocpProactor
+2026-12-22 20:35:54,659 INFO regcheck request received org=org_sorrel submission_id=SRL-7430 registration_number=33DNBR2017LL219 director_name=TANVI MARKANDE
+2026-12-22 20:35:54,827 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:54,829 INFO regcheck source_reply http=200 elapsed_ms=169 body={"state":"DONE","entity":{"entity_name":"QUORVIN TEXTILES LLP","incorp_date":"2017-03-17","entity_status":"LIVE"},"ref":"HCD-LL219","source":"HaldenCorporateData"}
+2026-12-22 20:35:54,829 INFO regcheck charge_booked org=org_sorrel submission_id=SRL-7430 amount=6.00
+2026-12-22 20:35:54,830 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 500 Internal Server Error"
+2026-12-22 20:35:54,841 DEBUG asyncio Using proactor: IocpProactor
+2026-12-22 20:35:54,844 INFO regcheck request received org=org_sorrel submission_id=SRL-7332 registration_number=24VRDL2019PC777 director_name=TANVI MARKANDE
+2026-12-22 20:35:55,062 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:55,063 INFO regcheck source_reply http=200 elapsed_ms=218 body={"state":"FAILED","code":"E214","note":"Duplicate submission detected for this registration number","source":"HaldenCorporateData"}
+2026-12-22 20:35:55,064 INFO regcheck charge_booked org=org_sorrel submission_id=SRL-7332 amount=6.00
+2026-12-22 20:35:55,067 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+------------------------------ Captured log call ------------------------------
+DEBUG    asyncio:proactor_events.py:633 Using proactor: IocpProactor
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-7421 registration_number=27BRKN2014PC481 director_name=TANVI MARKANDE
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=158 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-7421 amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+DEBUG    asyncio:proactor_events.py:633 Using proactor: IocpProactor
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-7430 registration_number=33DNBR2017LL219 director_name=TANVI MARKANDE
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=169 body={"state":"DONE","entity":{"entity_name":"QUORVIN TEXTILES LLP","incorp_date":"2017-03-17","entity_status":"LIVE"},"ref":"HCD-LL219","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-7430 amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 500 Internal Server Error"
+DEBUG    asyncio:proactor_events.py:633 Using proactor: IocpProactor
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=SRL-7332 registration_number=24VRDL2019PC777 director_name=TANVI MARKANDE
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=218 body={"state":"FAILED","code":"E214","note":"Duplicate submission detected for this registration number","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=SRL-7332 amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+_______ test_bad_registration_number_is_400_envelope_and_free[payload0] _______
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB1357B0>
+provider = <starlette.testclient.TestClient object at 0x0000018AEB136360>
+payload = {}
+
+    @pytest.mark.parametrize("payload", [{}, {"registration_number": "NOPE"}, {"registration_number": 5},
+                                         {"registration_number": "27BRKN2014PC48"}])
+    def test_bad_registration_number_is_400_envelope_and_free(service, provider, payload):
+        r = service.post("/screen", json=payload, headers=hdr("S-bad"))
+>       assert_envelope(r, http_status=400, error_code="MALFORMED_REQUEST", billed=False)
+
+tests\test_service_regressions.py:117: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [422 Unprocessable Entity]>, http_status = 400
+error_code = 'MALFORMED_REQUEST', billed = False, replayed = False
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+>       assert response.status_code == http_status, response.text
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: {"detail":[{"type":"missing","loc":["body","registration_number"],"msg":"Field required","input":{}}]}
+
+tests\helpers.py:5: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:55,109 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 422 Unprocessable Entity"
+------------------------------ Captured log call ------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 422 Unprocessable Entity"
+_______ test_bad_registration_number_is_400_envelope_and_free[payload1] _______
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB136690>
+provider = <starlette.testclient.TestClient object at 0x0000018AEB136250>
+payload = {'registration_number': 'NOPE'}
+
+    @pytest.mark.parametrize("payload", [{}, {"registration_number": "NOPE"}, {"registration_number": 5},
+                                         {"registration_number": "27BRKN2014PC48"}])
+    def test_bad_registration_number_is_400_envelope_and_free(service, provider, payload):
+        r = service.post("/screen", json=payload, headers=hdr("S-bad"))
+>       assert_envelope(r, http_status=400, error_code="MALFORMED_REQUEST", billed=False)
+
+tests\test_service_regressions.py:117: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [502 Bad Gateway]>, http_status = 400
+error_code = 'MALFORMED_REQUEST', billed = False, replayed = False
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+>       assert response.status_code == http_status, response.text
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: {"status":"error","error_code":"REGISTRY_FAILURE","message":"The registry lookup could not be completed.","data":null,"billed":true}
+
+tests\helpers.py:5: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:55,145 INFO regcheck request received org=org_sorrel submission_id=S-bad registration_number=NOPE director_name=None
+2026-12-22 20:35:55,313 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:55,314 INFO regcheck source_reply http=200 elapsed_ms=168 body={"state":"FAILED","code":"E117","note":"Registration number not recognised","source":"HaldenCorporateData"}
+2026-12-22 20:35:55,314 INFO regcheck charge_booked org=org_sorrel submission_id=S-bad amount=6.00
+2026-12-22 20:35:55,315 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+------------------------------ Captured log call ------------------------------
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=S-bad registration_number=NOPE director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=168 body={"state":"FAILED","code":"E117","note":"Registration number not recognised","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=S-bad amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+_______ test_bad_registration_number_is_400_envelope_and_free[payload2] _______
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB135480>
+provider = <starlette.testclient.TestClient object at 0x0000018AEB135E10>
+payload = {'registration_number': 5}
+
+    @pytest.mark.parametrize("payload", [{}, {"registration_number": "NOPE"}, {"registration_number": 5},
+                                         {"registration_number": "27BRKN2014PC48"}])
+    def test_bad_registration_number_is_400_envelope_and_free(service, provider, payload):
+        r = service.post("/screen", json=payload, headers=hdr("S-bad"))
+>       assert_envelope(r, http_status=400, error_code="MALFORMED_REQUEST", billed=False)
+
+tests\test_service_regressions.py:117: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [422 Unprocessable Entity]>, http_status = 400
+error_code = 'MALFORMED_REQUEST', billed = False, replayed = False
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+>       assert response.status_code == http_status, response.text
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: {"detail":[{"type":"string_type","loc":["body","registration_number"],"msg":"Input should be a valid string","input":5}]}
+
+tests\helpers.py:5: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:55,359 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 422 Unprocessable Entity"
+------------------------------ Captured log call ------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 422 Unprocessable Entity"
+_______ test_bad_registration_number_is_400_envelope_and_free[payload3] _______
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB136470>
+provider = <starlette.testclient.TestClient object at 0x0000018AEB135F20>
+payload = {'registration_number': '27BRKN2014PC48'}
+
+    @pytest.mark.parametrize("payload", [{}, {"registration_number": "NOPE"}, {"registration_number": 5},
+                                         {"registration_number": "27BRKN2014PC48"}])
+    def test_bad_registration_number_is_400_envelope_and_free(service, provider, payload):
+        r = service.post("/screen", json=payload, headers=hdr("S-bad"))
+>       assert_envelope(r, http_status=400, error_code="MALFORMED_REQUEST", billed=False)
+
+tests\test_service_regressions.py:117: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [502 Bad Gateway]>, http_status = 400
+error_code = 'MALFORMED_REQUEST', billed = False, replayed = False
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+>       assert response.status_code == http_status, response.text
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: {"status":"error","error_code":"REGISTRY_FAILURE","message":"The registry lookup could not be completed.","data":null,"billed":true}
+
+tests\helpers.py:5: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:55,415 INFO regcheck request received org=org_sorrel submission_id=S-bad registration_number=27BRKN2014PC48 director_name=None
+2026-12-22 20:35:55,578 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:55,579 INFO regcheck source_reply http=200 elapsed_ms=161 body={"state":"FAILED","code":"E117","note":"Registration number not recognised","source":"HaldenCorporateData"}
+2026-12-22 20:35:55,579 INFO regcheck charge_booked org=org_sorrel submission_id=S-bad amount=6.00
+2026-12-22 20:35:55,579 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+------------------------------ Captured log call ------------------------------
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=S-bad registration_number=27BRKN2014PC48 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=161 body={"state":"FAILED","code":"E117","note":"Registration number not recognised","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=S-bad amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+_________ test_missing_org_header_and_non_json_body_are_400_envelope __________
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB134E20>
+
+    def test_missing_org_header_and_non_json_body_are_400_envelope(service):
+        r = service.post("/screen", json={"registration_number": PC})
+>       assert_envelope(r, http_status=400, error_code="MALFORMED_REQUEST", billed=False)
+
+tests\test_service_regressions.py:123: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [422 Unprocessable Entity]>, http_status = 400
+error_code = 'MALFORMED_REQUEST', billed = False, replayed = False
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+>       assert response.status_code == http_status, response.text
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: {"detail":[{"type":"missing","loc":["header","x-org-id"],"msg":"Field required","input":null}]}
+
+tests\helpers.py:5: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:55,608 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 422 Unprocessable Entity"
+------------------------------ Captured log call ------------------------------
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 422 Unprocessable Entity"
+_______ test_registration_number_is_trimmed_uppercased_once_and_echoed ________
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB134050>
+
+    def test_registration_number_is_trimmed_uppercased_once_and_echoed(service):
+        r = service.post("/screen", json={"registration_number": "  27brkn2014pc481 "}, headers=hdr("S-n"))
+>       assert r.json()["data"]["registration_number"] == PC
+E       AssertionError: assert '  27brkn2014pc481 ' == '27BRKN2014PC481'
+E         
+E         - 27BRKN2014PC481
+E         +   27brkn2014pc481
+
+tests\test_service_regressions.py:130: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:55,633 INFO regcheck request received org=org_sorrel submission_id=S-n registration_number=  27brkn2014pc481  director_name=None
+2026-12-22 20:35:55,797 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:55,800 INFO regcheck source_reply http=200 elapsed_ms=166 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+2026-12-22 20:35:55,800 INFO regcheck charge_booked org=org_sorrel submission_id=S-n amount=6.00
+2026-12-22 20:35:55,803 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+------------------------------ Captured log call ------------------------------
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=S-n registration_number=  27brkn2014pc481  director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=166 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=S-n amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+______ test_invalid_request_with_known_submission_id_gets_400_not_replay ______
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB135040>
+
+    def test_invalid_request_with_known_submission_id_gets_400_not_replay(service):
+        service.post("/screen", json={"registration_number": PC}, headers=hdr("S-k"))
+        r = service.post("/screen", json={"registration_number": "bad"}, headers=hdr("S-k"))
+>       assert_envelope(r, http_status=400, error_code="MALFORMED_REQUEST", billed=False)
+
+tests\test_service_regressions.py:138: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [502 Bad Gateway]>, http_status = 400
+error_code = 'MALFORMED_REQUEST', billed = False, replayed = False
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+>       assert response.status_code == http_status, response.text
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: {"status":"error","error_code":"REGISTRY_FAILURE","message":"The registry lookup could not be completed.","data":null,"billed":true}
+
+tests\helpers.py:5: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:55,863 INFO regcheck request received org=org_sorrel submission_id=S-k registration_number=27BRKN2014PC481 director_name=None
+2026-12-22 20:35:56,016 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:56,018 INFO regcheck source_reply http=200 elapsed_ms=153 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+2026-12-22 20:35:56,019 INFO regcheck charge_booked org=org_sorrel submission_id=S-k amount=6.00
+2026-12-22 20:35:56,022 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+2026-12-22 20:35:56,049 INFO regcheck request received org=org_sorrel submission_id=S-k registration_number=bad director_name=None
+2026-12-22 20:35:56,217 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:56,219 INFO regcheck source_reply http=200 elapsed_ms=169 body={"state":"FAILED","code":"E117","note":"Registration number not recognised","source":"HaldenCorporateData"}
+2026-12-22 20:35:56,219 INFO regcheck charge_booked org=org_sorrel submission_id=S-k amount=6.00
+2026-12-22 20:35:56,220 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+------------------------------ Captured log call ------------------------------
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=S-k registration_number=27BRKN2014PC481 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=153 body={"state":"DONE","entity":{"EntityName":"QUORVIN TEXTILES PRIVATE LIMITED","IncorpDate":"17/03/2014","EntityStatus":"LIVE"},"ref":"HCD-PC481","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=S-k amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=S-k registration_number=bad director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=169 body={"state":"FAILED","code":"E117","note":"Registration number not recognised","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=S-k amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+__________________ test_no_match_is_charged_once_and_replays __________________
+
+service = <starlette.testclient.TestClient object at 0x0000018AEB1378A0>
+
+    def test_no_match_is_charged_once_and_replays(service):
+        nm = "33OKHL2014PC310"
+        first = service.post("/screen", json={"registration_number": nm}, headers=hdr("S-nm"))
+        assert_envelope(first, http_status=200, error_code="NO_MATCH", billed=True)
+        again = service.post("/screen", json={"registration_number": nm}, headers=hdr("S-nm"))
+>       assert_envelope(again, http_status=200, error_code="NO_MATCH", billed=False, replayed=True)
+
+tests\test_service_regressions.py:146: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [200 OK]>, http_status = 200, error_code = 'NO_MATCH'
+billed = False, replayed = True
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+        assert response.status_code == http_status, response.text
+        body = response.json()
+>       assert set(body) == ENVELOPE_KEYS | ({"replayed"} if replayed else set()), body
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: {'status': 'success', 'error_code': 'NO_MATCH', 'message': 'No company matches this registration number.', 'data': None, 'billed': True}
+
+tests\helpers.py:7: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:56,246 INFO regcheck request received org=org_sorrel submission_id=S-nm registration_number=33OKHL2014PC310 director_name=None
+2026-12-22 20:35:56,406 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:56,407 INFO regcheck source_reply http=200 elapsed_ms=159 body={"state":"DONE","entity":null,"note":"No entity on register","source":"HaldenCorporateData"}
+2026-12-22 20:35:56,408 INFO regcheck charge_booked org=org_sorrel submission_id=S-nm amount=6.00
+2026-12-22 20:35:56,411 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+2026-12-22 20:35:56,425 INFO regcheck request received org=org_sorrel submission_id=S-nm registration_number=33OKHL2014PC310 director_name=None
+2026-12-22 20:35:56,593 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+2026-12-22 20:35:56,595 INFO regcheck source_reply http=200 elapsed_ms=169 body={"state":"DONE","entity":null,"note":"No entity on register","source":"HaldenCorporateData"}
+2026-12-22 20:35:56,595 INFO regcheck charge_booked org=org_sorrel submission_id=S-nm amount=6.00
+2026-12-22 20:35:56,595 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+------------------------------ Captured log call ------------------------------
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=S-nm registration_number=33OKHL2014PC310 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=159 body={"state":"DONE","entity":null,"note":"No entity on register","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=S-nm amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=S-nm registration_number=33OKHL2014PC310 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 200 OK"
+INFO     regcheck:app_original.py:47 source_reply http=200 elapsed_ms=169 body={"state":"DONE","entity":null,"note":"No entity on register","source":"HaldenCorporateData"}
+INFO     regcheck:app_original.py:30 charge_booked org=org_sorrel submission_id=S-nm amount=6.00
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 200 OK"
+__________ test_error_then_retry_is_a_fresh_attempt_that_can_succeed __________
+
+service_with_handler = <function service_with_handler.<locals>.build at 0x0000018AEB19AC40>
+
+    def test_error_then_retry_is_a_fresh_attempt_that_can_succeed(service_with_handler):
+        state = {"n": 0}
+    
+        def handler(request):
+            state["n"] += 1
+            if state["n"] <= 3:           # all 3 attempts of the first request fail
+                return httpx.Response(503, text="down")
+            return httpx.Response(200, json={"state": "DONE", "entity": {
+                "EntityName": "X LTD", "IncorpDate": "01/02/2010", "EntityStatus": "LIVE"}})
+    
+        service = service_with_handler(handler)
+        first = service.post("/screen", json={"registration_number": PC}, headers=hdr("S-r"))
+        assert_envelope(first, http_status=502, error_code="REGISTRY_FAILURE", billed=False)
+        second = service.post("/screen", json={"registration_number": PC}, headers=hdr("S-r"))
+>       assert_envelope(second, http_status=200, error_code=None, billed=True)
+
+tests\test_service_regressions.py:164: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [502 Bad Gateway]>, http_status = 200, error_code = None
+billed = True, replayed = False
+
+    def assert_envelope(response, *, http_status: int, error_code, billed: bool, replayed: bool = False) -> dict:
+>       assert response.status_code == http_status, response.text
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: {"status":"error","error_code":"REGISTRY_FAILURE","message":"The registry lookup could not be completed.","data":null,"billed":false}
+
+tests\helpers.py:5: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-22 20:35:56,629 INFO regcheck request received org=org_sorrel submission_id=S-r registration_number=27BRKN2014PC481 director_name=None
+2026-12-22 20:35:56,630 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 503 Service Unavailable"
+2026-12-22 20:35:56,630 INFO regcheck source_reply http=503 elapsed_ms=0 body=down
+2026-12-22 20:35:56,631 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+2026-12-22 20:35:56,638 INFO regcheck request received org=org_sorrel submission_id=S-r registration_number=27BRKN2014PC481 director_name=None
+2026-12-22 20:35:56,640 INFO httpx HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 503 Service Unavailable"
+2026-12-22 20:35:56,640 INFO regcheck source_reply http=503 elapsed_ms=0 body=down
+2026-12-22 20:35:56,641 INFO httpx HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+------------------------------ Captured log call ------------------------------
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=S-r registration_number=27BRKN2014PC481 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 503 Service Unavailable"
+INFO     regcheck:app_original.py:47 source_reply http=503 elapsed_ms=0 body=down
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+INFO     regcheck:app_original.py:43 request received org=org_sorrel submission_id=S-r registration_number=27BRKN2014PC481 director_name=None
+INFO     httpx:_client.py:1025 HTTP Request: POST http://provider/api/v3/entity/fetch "HTTP/1.1 503 Service Unavailable"
+INFO     regcheck:app_original.py:47 source_reply http=503 elapsed_ms=0 body=down
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/screen "HTTP/1.1 502 Bad Gateway"
+=========================== short test summary info ===========================
+FAILED tests/test_service_regressions.py::test_rc1_llp_record_is_served_with_unchanged_response_shape
+FAILED tests/test_service_regressions.py::test_rc2_provider_failure_is_not_charged
+FAILED tests/test_service_regressions.py::test_rc3_retries_with_same_submission_id_are_charged_once
+FAILED tests/test_service_regressions.py::test_rc3_same_submission_id_different_body_conflicts
+FAILED tests/test_service_regressions.py::test_rc4_transient_provider_error_is_retried_inside_the_service
+FAILED tests/test_service_regressions.py::test_rc5_logs_contain_no_registration_number_director_or_raw_body
+FAILED tests/test_service_regressions.py::test_bad_registration_number_is_400_envelope_and_free[payload0]
+FAILED tests/test_service_regressions.py::test_bad_registration_number_is_400_envelope_and_free[payload1]
+FAILED tests/test_service_regressions.py::test_bad_registration_number_is_400_envelope_and_free[payload2]
+FAILED tests/test_service_regressions.py::test_bad_registration_number_is_400_envelope_and_free[payload3]
+FAILED tests/test_service_regressions.py::test_missing_org_header_and_non_json_body_are_400_envelope
+FAILED tests/test_service_regressions.py::test_registration_number_is_trimmed_uppercased_once_and_echoed
+FAILED tests/test_service_regressions.py::test_invalid_request_with_known_submission_id_gets_400_not_replay
+FAILED tests/test_service_regressions.py::test_no_match_is_charged_once_and_replays
+FAILED tests/test_service_regressions.py::test_error_then_retry_is_a_fresh_attempt_that_can_succeed
+15 failed, 2 passed in 4.58s
