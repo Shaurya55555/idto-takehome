@@ -1,0 +1,18 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+      - name: Regression tests must fail on the original code (proves they bite)
+        run: "! SERVICE_IMPL=service.app_original pytest -q tests/test_service_regressions.py"
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
