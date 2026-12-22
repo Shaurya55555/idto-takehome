@@ -132,9 +132,7 @@ Limits: 3.5 s per attempt, 11 s total (each attempt's timeout is clipped to what
 
 ## Real time spent
 
-What the history shows: the code and documents were produced in one AI-assisted session on 22 Dec 2026. Build commits run from 20:33 to 20:52, with one documentation pass at 21:27; reading the brief, the starter pack and the log came before the first commit. The history is the record, not a 6 to 8 hour build.
-
-My own time reading, re-verifying and rehearsing the code and documents for the live call: **[Shaurya: fill in your real hours here]**
+About [X] h to build (one AI-assisted session on 22 Dec 2026, commits 20:33 to 20:52 and 21:27), about [Y] h reviewing every file and running the tests and the replay myself, and about [Z] h rehearsing the walkthrough for the live call. Total about [X+Y+Z] h. This is not the 6 to 8 hours of hand-writing the brief anticipates: the AI wrote most of the code and I directed and reviewed it.
 
 ## What is left / not done
 
