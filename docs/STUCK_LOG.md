@@ -11,8 +11,8 @@
 
 * **Trying to do:** a quick feedback loop.
 * **Tried, in order:** (1) suspected the mock's `asyncio.sleep(0.04..0.25)` per call. That explains the slower mode-matrix tests (about 5 s each) but not 1 s for a single scripted request. (2) Profiled one request with `cProfile`: 5 ms, so not the code. (3) Timed `TestClient.__enter__` (0.4 s the first time, 0.01 s after) and `importlib.reload(wrapper.app)` (1.0 s). The shipped fixture reloads the app for every test, which is not required for correctness here.
-* **Unstuck by: first one event loop per test instead of per request and backoff sleeps patched out, then (after a clean-clone run took 108 s) importing the wrapper once and resetting its state per test instead of reloading it. The state is only the ledger plus things scoped to the provider client, so nothing leaks. The suite went from about 108 s to about 40 s.
-Next time: mark the real-socket timeout test as slow and skip it by default.
+* **Unstuck by:** first one event loop per test instead of per request and backoff sleeps patched out, then (after a clean-clone run took 108 s) importing the wrapper once and resetting its state per test instead of reloading it. The state is only the ledger plus things scoped to the provider client, so nothing leaks. The suite went from about 108 s to about 40 s.
+* **Next time:** mark the real-socket timeout test as slow and skip it by default.
 
 ## 3. `curl localhost:8000/screen` returned `{"detail":"Not Found"}`
 
