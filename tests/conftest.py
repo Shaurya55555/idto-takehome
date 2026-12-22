@@ -15,6 +15,13 @@ from provider import mock_provider
 service_app = importlib.import_module(os.environ.get("SERVICE_IMPL", "service.app"))
 
 
+@pytest.fixture(autouse=True)
+def no_real_sleep(monkeypatch):
+    """Retry backoff must not slow the suite. Tests that assert on backoff install their own sleep."""
+    from common import registry
+    monkeypatch.setattr(registry, "sleep", lambda _s: None)
+
+
 @pytest.fixture
 def provider():
     mock_provider.reset_state()

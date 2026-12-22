@@ -1,13 +1,22 @@
-"""Current production integration (v2): POST /screen, one charge per registry check."""
+"""Registry check service v3: POST /screen, one charge per delivered answer.
+
+Patched for ticket #5823 (see docs/RCA.md). The /screen response shape, the DD/MM/YYYY date and the
+/charge-log list shape are unchanged. The lookup logic lives in common/registry.py and is shared with
+the new wrapper (wrapper/app.py) so the two cannot drift apart again.
+"""
 
 import logging
 import os
-import time
+import threading
+from datetime import datetime
 
 import httpx
-from fastapi import FastAPI, Header
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from fastapi import FastAPI, Header, Request
+from fastapi.concurrency import run_in_threadpool
+
+from common import registry
+from common.envelope import envelope
+from common.errors import install_error_handlers
 
 PROVIDER_URL = os.environ.get("PROVIDER_URL", "http://127.0.0.1:9000")
 PRICE_PER_CHECK = 6.00
@@ -15,59 +24,56 @@ PRICE_PER_CHECK = 6.00
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("regcheck")
 
-app = FastAPI(title="Registry check service v2")
-http = httpx.Client(timeout=45)
+app = FastAPI(title="Registry check service v3")
+install_error_handlers(app)
+http = httpx.Client(timeout=registry.ATTEMPT_TIMEOUT)   # was 45s: one stalled call held a worker for 45s
 LEDGER: list[dict] = []
-
-
-class CheckRequest(BaseModel):
-    registration_number: str
-    director_name: str | None = None
+_ledger_lock = threading.Lock()
 
 
 def book_charge(org_id: str, submission_id: str | None) -> None:
-    LEDGER.append({"org_id": org_id, "submission_id": submission_id, "amount": PRICE_PER_CHECK})
+    with _ledger_lock:
+        LEDGER.append({"org_id": org_id, "submission_id": submission_id, "amount": PRICE_PER_CHECK})
     log.info("charge_booked org=%s submission_id=%s amount=%.2f", org_id, submission_id, PRICE_PER_CHECK)
 
 
-def source_fault(billed: bool) -> JSONResponse:
-    return JSONResponse(
-        {"status": "error", "error_code": "REGISTRY_FAILURE", "message": "The registry lookup could not be completed.",
-         "data": None, "billed": billed},
-        status_code=502,
-    )
+def reset_state() -> None:
+    """Drop the submission cache and breaker for the current upstream client (used by tests)."""
+    up = registry.upstream_for(http)
+    up.store.clear()
+    up.breaker.reset()
+
+
+def _to_screen_shape(reg: str):
+    def shape(entity: dict) -> dict:
+        return {"registration_number": reg, "entity_name": entity["entity_name"],
+                "incorporated_on": datetime.strptime(entity["incorporated_on"], "%Y-%m-%d").strftime("%d/%m/%Y"),
+                "entity_status": entity["entity_status"]}
+    return shape
+
+
+def _screen(raw: bytes, org_id: str | None, submission_id: str | None):
+    org_id = (org_id or "").strip()
+    if not org_id:
+        return envelope("MALFORMED_REQUEST", "X-Org-Id header is required.", billed=False)
+    submission_id = (submission_id or "").strip() or None
+    try:
+        body, reg = registry.parse_json_body(raw, ("director_name",))   # trim + uppercase exactly once, here
+    except registry.BadRequest as exc:
+        return envelope("MALFORMED_REQUEST", str(exc), billed=False)
+    outcome = registry.process(http=http, base_url=PROVIDER_URL, org=org_id, submission_id=submission_id,
+                               body=body, reg=reg, shape=_to_screen_shape(reg),
+                               charge=lambda _code: book_charge(org_id, submission_id))
+    return registry.respond(outcome)
 
 
 @app.post("/screen")
-def check(req: CheckRequest, x_org_id: str = Header(...), x_submission_id: str | None = Header(None)):
-    log.info("request received org=%s submission_id=%s registration_number=%s director_name=%s",
-             x_org_id, x_submission_id, req.registration_number, req.director_name)
-    started = time.monotonic()
-    resp = http.post(f"{PROVIDER_URL}/api/v3/entity/fetch", json={"brn": req.registration_number})
-    log.info("source_reply http=%s elapsed_ms=%d body=%s",
-             resp.status_code, (time.monotonic() - started) * 1000, resp.text)
-    if resp.status_code != 200:
-        return source_fault(billed=False)
-    body = resp.json()
-    try:
-        if body.get("state") == "FAILED":
-            return source_fault(billed=True)
-        entity = body.get("entity")
-        if entity is None:
-            return {"status": "success", "error_code": "NO_MATCH",
-                    "message": "No company matches this registration number.", "data": None, "billed": True}
-        return {
-            "status": "success",
-            "error_code": None,
-            "message": "Company found.",
-            "data": {"registration_number": req.registration_number, "entity_name": entity["EntityName"],
-                     "incorporated_on": entity["IncorpDate"], "entity_status": entity["EntityStatus"]},
-            "billed": True,
-        }
-    finally:
-        book_charge(x_org_id, x_submission_id)
+async def check(request: Request):
+    raw = await request.body()
+    return await run_in_threadpool(_screen, raw, request.headers.get("x-org-id"), request.headers.get("x-submission-id"))
 
 
 @app.get("/charge-log")
 def charges(x_org_id: str = Header(...)):
-    return [row for row in LEDGER if row["org_id"] == x_org_id]
+    with _ledger_lock:
+        return [row for row in LEDGER if row["org_id"] == x_org_id]

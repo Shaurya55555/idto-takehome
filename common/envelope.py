@@ -16,7 +16,8 @@ SUCCESS_CODES = (None, "NO_MATCH")
 
 
 def envelope(error_code: str | None, message: str, data: dict | None = None, *,
-             billed: bool | None = None, replayed: bool = False) -> JSONResponse:
+             billed: bool | None = None, replayed: bool = False,
+             headers: dict | None = None) -> JSONResponse:
     if error_code not in HTTP_STATUS:
         raise ValueError(f"unknown error_code {error_code!r}")
     status = "success" if error_code in SUCCESS_CODES else "error"
@@ -29,4 +30,4 @@ def envelope(error_code: str | None, message: str, data: dict | None = None, *,
     }
     if replayed:
         body["replayed"] = True
-    return JSONResponse(body, status_code=HTTP_STATUS[error_code])
+    return JSONResponse(body, status_code=HTTP_STATUS[error_code], headers=headers)
